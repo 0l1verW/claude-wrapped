@@ -71,6 +71,16 @@ The page shows the first prompt, project folder names and the longest chat's tit
 - **Personality:** highest of eight scores (session length, project and language spread, delegation to subagents/skills/MCP, chat share, night share, streak, politeness). Tweak `PERSONAS` and `persona()` to taste.
 - The export format isn't documented; the reader accepts message text either as `text` or as `content` blocks. If a real export reads as zero chats, inspect its `conversations.json` against `scan_chat()`.
 
+## Tokens, costs and models: real numbers only
+
+Show tokens, costs and the model mix only when the data really contains them. Never estimate, extrapolate or guess them, not even labeled as an estimate.
+
+- **Where real numbers come from:** token counts and models are in Claude Code logs (`usage` and `model` on assistant messages). The claude.ai export has neither: no token counts, and usually no field saying which model answered. Model names that appear in chat text are things the person wrote about, not metadata, so never count them.
+- **When they're missing:** leave the slides out (the script already skips them when `tokens.total` is 0 or `models` is empty). Don't add a replacement slide built from word counts, character counts or release dates.
+- **Costs:** never show a price. On a subscription the person pays a flat fee whatever they use, and an API-rate figure would be a made-up comparison. If they ask, say so and point them to Settings > Usage on claude.ai.
+- **If the person asks why tokens or the model mix are missing,** explain in a few sentences: the export doesn't record them; Claude Code logs would add them. If they ask how much they really used, say that visible text greatly understates it, because every reply re-reads the whole chat, and attachments, thinking and tool calls also use tokens. Give no number.
+- The word count ("words" and "novels") is real, counted from the text, and stays.
+
 ## Files
 
 - `scripts/wrapped.py`: scanning, export reading, stats, rendering.
