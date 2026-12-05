@@ -85,6 +85,18 @@
   #frames button span { position:absolute; bottom:6px; left:0; right:0; font-size:11px; font-weight:700; color:#fff; text-shadow:0 1px 4px #000; }
   #igvid { margin-top:18px; } #igvid video { width:60%; display:block; margin:12px auto 0; border-radius:12px; }
   #igstat { text-align:center; min-height:1.4em; }
+  .stack { display:flex; height:22px; border-radius:11px; overflow:hidden; margin-top:24px; background:rgba(255,255,255,.08); }
+  .stack i { display:block; height:100%; width:0; transition:width 1.1s cubic-bezier(.2,.8,.2,1) .35s; }
+  .on .stack i { width:var(--w); }
+  .legend { list-style:none; margin-top:16px; display:grid; gap:9px; }
+  .legend li { display:grid; grid-template-columns:12px 1fr auto auto; gap:10px; align-items:center; font-size:16px; font-weight:650; }
+  .legend li i { width:12px; height:12px; border-radius:50%; }
+  .legend li em { font-style:normal; font-size:13px; color:var(--muted); font-weight:500; }
+  .legend li b { font-weight:800; min-width:3.2em; text-align:right; }
+  .mcols { display:grid; grid-template-columns:repeat(12, 1fr); gap:4px; height:110px; margin-top:22px; align-items:end; }
+  .mcols div { display:flex; flex-direction:column-reverse; height:100%; border-radius:3px; overflow:hidden; }
+  .mcols div i { display:block; height:0; transition:height .9s cubic-bezier(.2,.8,.2,1); }
+  .on .mcols div i { height:var(--h); }
   @media (prefers-reduced-motion: reduce) { .in { opacity:1; transform:none; } .on .in { animation:none; } }
 </style>
 </head>
@@ -159,6 +171,31 @@ if (D.models && D.models.length) add(7500, `${blobs()}<div class="kicker in d1">
   <h1 class="in d3" style="color:var(--b)">${esc(D.models[0].name)}</h1>
   <p class="sub in d4">${pct(D.models[0].count, D.models)}% of Claude's replies to you came from it.</p>
   ${rank(D.models.slice(1, 4), m => m.name, m => nf(m.count) + ' replies', 'd5')}`, null, 1);
+
+const MODEL_COLORS = ['var(--b)', 'var(--a)', '#7ee0c3', '#8b6cf0', '#ff8a5c', '#4d8cf5', '#ef5d8f', '#c4d64f', '#f7e27a', '#9aa4b2'];
+const modelColor = name => MODEL_COLORS[Math.max(0, (D.models || []).findIndex(m => m.name === name)) % MODEL_COLORS.length];
+function modelSwitch() {
+  const mm = D.modelMonths || [], MN = ['January','February','March','April','May','June','July','August','September','October','November','December'];
+  let prev = null;
+  for (let i = 0; i < mm.length; i++) { const e = Object.entries(mm[i] || {}); if (!e.length) continue;
+    const top = e.sort((a, b) => b[1] - a[1])[0][0];
+    if (prev && top !== prev) return `In ${MN[i]} your main model switched from <strong>${esc(prev)}</strong> to <strong>${esc(top)}</strong>.`;
+    prev = top; }
+  return prev ? `<strong>${esc(prev)}</strong> led every single month.` : '';
+}
+if (D.models && D.models.length > 1) {
+  const mm = D.modelMonths || [], maxMonth = Math.max(1, ...mm.map(o => Object.values(o || {}).reduce((s, v) => s + v, 0)));
+  add(9000, `${blobs()}<div class="kicker in d1">Model mix</div>
+    <h2 class="in d1">${D.models.length} models, ${nf(D.models.reduce((s, m) => s + m.count, 0))} replies</h2>
+    <div class="stack in d2">${D.models.map(m => `<i style="--w:${m.share}%;background:${modelColor(m.name)}"></i>`).join('')}</div>
+    <ul class="legend in d2">${D.models.slice(0, 6).map(m => `<li><i style="background:${modelColor(m.name)}"></i><span>${esc(m.name)}</span>
+      <em>${nf(m.count)}×</em><b>${m.share < 1 ? '<1' : Math.round(m.share)}%</b></li>`).join('')}</ul>
+    ${mm.some(o => o && Object.keys(o).length) ? `<div class="mcols in d3">${mm.map(o => { const tot = Object.values(o || {}).reduce((s, v) => s + v, 0);
+      return `<div title="${tot}">${Object.entries(o || {}).sort((a, b) => b[1] - a[1]).map(([n, c]) =>
+        `<i style="--h:${c / maxMonth * 100}%;background:${modelColor(n)}"></i>`).join('')}</div>`; }).join('')}</div>
+      <div class="mlabels in d3">${MONTHS.map(m => `<span>${m}</span>`).join('')}</div>
+      <p class="sub in d4">${modelSwitch()}</p>` : ''}`, null, 4);
+}
 
 if (D.projects && D.projects.length) add(7500, `${blobs()}<div class="kicker in d1">Where the time went</div>
   <h2 class="in d1">Your top projects</h2>${rank(D.projects, p => p.name, p => p.hours + ' h', 'd2')}`, null, 5);
@@ -361,6 +398,13 @@ const story = (() => {
   else if (D.chat && D.chat.chats) frames.push({ label: 'Chats', draw(x, p, e) { head(x, 'In the Claude app', e);
     rise(x, e, .05, () => big(x, nf(D.chat.chats), 960, p[2]));
     rise(x, e, .15, () => { x.fillStyle = '#fbf6ef'; x.font = FONT(780, 80); x.fillText('chats', 90, 1080); }); } });
+  if (D.models && D.models.length > 1) frames.push({ label: 'Model mix', draw(x, p, e) { head(x, 'My model mix', e);
+    const cols = [p[2], p[1], '#7ee0c3', '#8b6cf0', '#ff8a5c', '#4d8cf5', '#ef5d8f'];
+    D.models.slice(0, 5).forEach((m, i) => rise(x, e, .05 + i * .08, () => { const y = 780 + i * 210, w = 900 * Math.max(.02, m.share / 100);
+      x.fillStyle = '#fbf6ef'; x.font = FONT(750, 56); x.fillText(fit(x, m.name, 640), 90, y);
+      x.fillStyle = cols[i]; x.font = FONT(850, 56); x.textAlign = 'right'; x.fillText((m.share < 1 ? '<1' : Math.round(m.share)) + '%', 990, y); x.textAlign = 'left';
+      x.fillStyle = 'rgba(255,255,255,.12)'; x.fillRect(90, y + 34, 900, 26);
+      x.fillStyle = cols[i]; x.fillRect(90, y + 34, w * Math.min(1, e * 1.4), 26); })); } });
   if (D.persona) frames.push({ label: 'Personality', draw(x, p, e) { head(x, 'My Claude personality', e);
     rise(x, e, .05, () => { x.fillStyle = p[2]; x.font = FONT(850, 130); wrap(x, D.persona.name, 900).forEach((l, i) => x.fillText(l, 85, 860 + i * 145)); });
     rise(x, e, .2, () => { x.fillStyle = 'rgba(251,246,239,.8)'; x.font = FONT(500, 48); wrap(x, D.persona.blurb, 880).slice(0, 4).forEach((l, i) => x.fillText(l, 90, 1180 + i * 66)); });

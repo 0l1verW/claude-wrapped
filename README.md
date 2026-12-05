@@ -41,7 +41,7 @@ The story page shows your first prompt of the year, project folder names and the
 ## Files
 
 - `scripts/wrapped.py`: scanning, export reading, stats, rendering
-- `assets/story.html`: story player, music and share-card renderer
+- `assets/story.html`: story player (including the model-mix slide), music and share-card renderer
 - `SKILL.md`: instructions for Claude
 
 ## License

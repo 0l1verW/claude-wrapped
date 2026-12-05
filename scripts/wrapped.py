@@ -74,6 +74,7 @@ class Agg:
         s.words_claude = 0
         s.first_prompt = None             # (datetime, text, source)
         s.models = collections.Counter()
+        s.model_months = collections.defaultdict(collections.Counter)  # month (1-12) -> model -> replies
         s.tools = collections.Counter()
         s.skills = collections.Counter()
         s.slash = collections.Counter()
@@ -215,6 +216,7 @@ def scan_code(agg, year, tz):
                     model = msg.get('model')
                     if model and not model.startswith('<') and not dup:
                         agg.models[model] += 1
+                        agg.model_months[t.month][model] += 1
                     u = msg.get('usage') or {}
                     if not dup:
                         for k in ('input_tokens', 'output_tokens', 'cache_read_input_tokens', 'cache_creation_input_tokens'):
@@ -319,6 +321,10 @@ def scan_chat(agg, path, year, tz):
                     blob.append(txt[:500])
                 c['files'] += len(m.get('attachments') or []) + len(m.get('files') or [])
             else:
+                cm = m.get('model') or conv.get('model')
+                if isinstance(cm, str) and cm.startswith('claude'):
+                    agg.models[cm] += 1
+                    agg.model_months[t.month][cm] += 1
                 agg.words_claude += words(txt)
                 if YOU_RIGHT.search(txt):
                     agg.receipts['youre_right'] += 1
@@ -357,6 +363,20 @@ def pretty_model(m):
     family = next((p for p in parts if p.isalpha()), parts[0])
     ver = '.'.join(p for p in parts if p.isdigit())
     return f'Claude {family.capitalize()} {ver}'.strip()
+
+
+def merge_models(counter):
+    """Same model under different ids (date suffixes, aliases) -> one pretty name."""
+    out = collections.Counter()
+    for m, c in counter.items():
+        out[pretty_model(m)] += c
+    return out
+
+
+def model_list(counter):
+    merged = merge_models(counter)
+    total = sum(merged.values()) or 1
+    return [{'name': n, 'count': c, 'share': round(c / total * 100, 1)} for n, c in merged.most_common(10)]
 
 
 def streak(days):
@@ -440,7 +460,8 @@ def build_stats(a, year, name, code_info):
         'sessions': a.sessions, 'subagents': a.subagents, 'filesTouched': len(a.files_touched),
         'firstPrompt': {'when': fmt_day(a.first_prompt[0]) + a.first_prompt[0].strftime(', %H:%M'), 'text': a.first_prompt[1],
                         'source': a.first_prompt[2]} if a.first_prompt else None,
-        'models': [{'name': pretty_model(m), 'id': m, 'count': c} for m, c in a.models.most_common(5)],
+        'models': model_list(a.models),
+        'modelMonths': [{n: c for n, c in merge_models(a.model_months.get(mo, {})).items()} for mo in range(1, 13)],
         'projects': [{'name': p, 'hours': round(m / 60, 1)} for p, m in a.projects.most_common(5) if m > 0],
         'tools': [{'name': t, 'count': c} for t, c in a.tools.most_common(8)],
         'skills': [{'name': t, 'count': c} for t, c in (a.skills + a.slash).most_common(5)],
@@ -489,7 +510,15 @@ def demo_stats(year, name):
     a.sessions = 640
     a.session_minutes = [rnd.randint(5, 90) for _ in range(640)]
     a.subagents = 120
-    a.models.update({'claude-opus-4-5-20251101': 5200, 'claude-sonnet-4-5-20250929': 2100, 'claude-haiku-4-5-20251001': 400})
+    mix = {1: {'claude-sonnet-4-5-20250929': 420, 'claude-opus-4-1-20250805': 160, 'claude-haiku-4-5-20251001': 40},
+           2: {'claude-sonnet-4-5-20250929': 380, 'claude-opus-4-1-20250805': 120, 'claude-haiku-4-5-20251001': 30},
+           3: {'claude-sonnet-4-5-20250929': 300, 'claude-opus-4-5-20251101': 260, 'claude-haiku-4-5-20251001': 35}}
+    for mo in range(4, 13):
+        mix[mo] = {'claude-opus-4-5-20251101': 480 + mo * 20, 'claude-sonnet-4-5-20250929': 150, 'claude-haiku-4-5-20251001': 30}
+    for mo, d in mix.items():
+        for m, c in d.items():
+            a.models[m] += c
+            a.model_months[mo][m] += c
     a.projects.update({'plant-tracker': 4200, 'portfolio-site': 2600, 'thesis-notes': 1900, 'budget-bot': 900, 'dotfiles': 300})
     a.tools.update({'Edit': 4100, 'Read': 3900, 'Bash': 2800, 'Write': 900, 'Grep': 800, 'Task': 300, 'Skill': 140, 'MCP': 220})
     a.skills.update({'frontend-design': 60, 'pdf': 31, 'xlsx': 22})
