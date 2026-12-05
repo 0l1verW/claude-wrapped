@@ -1,0 +1,532 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Claude Wrapped</title>
+<style>
+  :root { --bg:#141210; --fg:#fbf6ef; --muted:rgba(251,246,239,.62); --a:#e8663d; --b:#f4c95d; }
+  * { box-sizing:border-box; margin:0; padding:0; }
+  html,body { height:100%; background:#000; color:var(--fg); overflow:hidden;
+    font-family: ui-sans-serif, -apple-system, "Segoe UI", Inter, Roboto, sans-serif; -webkit-font-smoothing:antialiased; }
+  #stage { position:fixed; inset:0; display:flex; align-items:center; justify-content:center; }
+  #frame { position:relative; width:min(100vw, calc(100vh * 9 / 16)); height:min(100vh, calc(100vw * 16 / 9));
+    background:var(--bg); overflow:hidden; border-radius:clamp(0px, (100vw - 520px) * 9, 18px); transition:background .6s; }
+  #bars { position:absolute; top:14px; left:14px; right:14px; display:flex; gap:4px; z-index:5; }
+  #bars i { flex:1; height:3px; border-radius:2px; background:rgba(255,255,255,.25); overflow:hidden; }
+  #bars i b { display:block; height:100%; width:0; background:var(--fg); }
+  #top { position:absolute; top:26px; left:16px; right:16px; display:flex; justify-content:space-between;
+    align-items:center; z-index:6; font-size:12px; letter-spacing:.08em; text-transform:uppercase; color:var(--muted); }
+  #top button { background:rgba(255,255,255,.12); color:var(--fg); border:0; border-radius:99px; padding:6px 12px;
+    font:inherit; letter-spacing:.06em; cursor:pointer; }
+  .slide { position:absolute; inset:0; padding:76px 28px 40px; display:flex; flex-direction:column; justify-content:center;
+    opacity:0; pointer-events:none; transition:opacity .45s ease; }
+  .slide.on { opacity:1; pointer-events:auto; }
+  .blob { position:absolute; border-radius:50%; filter:blur(48px); opacity:.55; pointer-events:none; }
+  .slide > *:not(.blob) { position:relative; }
+  .kicker { font-size:13px; letter-spacing:.14em; text-transform:uppercase; color:var(--muted); margin-bottom:14px; }
+  h1 { font-size:clamp(34px, 11vmin, 64px); line-height:.98; letter-spacing:-.03em; font-weight:800; }
+  h2 { font-size:clamp(26px, 7.4vmin, 42px); line-height:1.05; letter-spacing:-.02em; font-weight:780; }
+  .big { font-size:clamp(64px, 24vmin, 150px); font-weight:850; letter-spacing:-.05em; line-height:.9; color:var(--b); }
+  .sub { font-size:17px; line-height:1.4; color:var(--muted); margin-top:16px; max-width:34ch; }
+  .sub strong { color:var(--fg); }
+  .in { opacity:0; transform:translateY(18px); }
+  .on .in { animation:rise .7s cubic-bezier(.2,.8,.2,1) forwards; }
+  .on .d1 { animation-delay:.15s } .on .d2 { animation-delay:.5s } .on .d3 { animation-delay:.9s } .on .d4 { animation-delay:1.4s } .on .d5 { animation-delay:2s }
+  @keyframes rise { to { opacity:1; transform:none; } }
+  .rank { list-style:none; margin-top:22px; display:grid; gap:12px; }
+  .rank li { display:grid; grid-template-columns:28px 1fr auto; align-items:center; gap:10px; font-size:19px; font-weight:650; }
+  .rank li span:first-child { color:var(--b); font-weight:800; }
+  .rank li em { font-style:normal; color:var(--muted); font-size:14px; font-weight:500; }
+  .bar { grid-column:2 / 4; height:6px; border-radius:3px; background:rgba(255,255,255,.12); overflow:hidden; margin-top:-6px; }
+  .bar b { display:block; height:100%; width:0; background:var(--a); transition:width 1.1s cubic-bezier(.2,.8,.2,1) .4s; border-radius:3px; }
+  .on .bar b { width:var(--w); }
+  .typed { font-family:ui-serif, Georgia, serif; font-size:clamp(20px, 5.4vmin, 28px); line-height:1.35; margin-top:18px; min-height:5em; }
+  .typed::after { content:"▍"; color:var(--b); animation:blink 1s steps(1) infinite; }
+  @keyframes blink { 50% { opacity:0; } }
+  .months { display:grid; grid-template-columns:repeat(12, 1fr); gap:5px; align-items:end; height:120px; margin-top:26px; }
+  .months div { background:var(--b); border-radius:4px 4px 2px 2px; height:0; transition:height .9s cubic-bezier(.2,.8,.2,1); }
+  .mlabels { display:grid; grid-template-columns:repeat(12, 1fr); gap:5px; font-size:10px; color:var(--muted); text-align:center; margin-top:6px; }
+  .heat { display:grid; grid-auto-flow:column; grid-template-rows:repeat(7, 1fr); gap:2px; margin-top:22px; aspect-ratio:53/7.6; }
+  .heat i { border-radius:2px; background:rgba(255,255,255,.07); }
+  .quiz { display:grid; gap:12px; margin-top:26px; }
+  .quiz button { font:inherit; font-size:22px; font-weight:750; padding:16px; border-radius:14px; border:2px solid rgba(255,255,255,.25);
+    background:rgba(255,255,255,.06); color:var(--fg); cursor:pointer; transition:all .25s; }
+  .quiz button.right { background:var(--b); color:#1b1408; border-color:var(--b); }
+  .quiz button.wrong { opacity:.35; }
+  .clock { width:min(78%, 320px); aspect-ratio:1; margin:22px auto 0; }
+  .grid2 { display:grid; grid-template-columns:1fr 1fr; gap:12px; margin-top:22px; }
+  .tile { background:rgba(255,255,255,.07); border-radius:16px; padding:16px; }
+  .tile b { display:block; font-size:clamp(26px, 8vmin, 40px); font-weight:820; letter-spacing:-.03em; color:var(--b); }
+  .tile span { font-size:13px; color:var(--muted); }
+  .code { display:flex; gap:8px; margin-top:22px; }
+  .code div { flex:1; text-align:center; background:rgba(255,255,255,.09); border-radius:14px; padding:12px 4px; }
+  .code b { display:block; font-size:30px; font-weight:850; color:var(--b); }
+  .code span { font-size:11px; color:var(--muted); text-transform:uppercase; letter-spacing:.08em; }
+  .swatches { display:flex; gap:10px; justify-content:center; margin:14px 0; }
+  .swatches button { width:34px; height:34px; border-radius:50%; border:3px solid transparent; cursor:pointer; }
+  .swatches button.sel { border-color:var(--fg); }
+  #card { width:min(56%, 280px); aspect-ratio:9/16; margin:0 auto; display:block; border-radius:14px; box-shadow:0 20px 60px rgba(0,0,0,.5); }
+  .cta { display:block; margin:16px auto 0; font:inherit; font-weight:750; font-size:16px; padding:13px 26px; border-radius:99px;
+    border:0; background:var(--fg); color:#111; cursor:pointer; }
+  .foot { margin-top:14px; text-align:center; font-size:11px; color:var(--muted); line-height:1.4; }
+  .row2 { display:flex; gap:10px; justify-content:center; }
+  .row2 .cta { margin-top:12px; }
+  .cta.alt { background:linear-gradient(45deg,#f9a03f,#e1306c 55%,#833ab4); color:#fff; }
+  #ig { position:absolute; inset:0; z-index:9; background:rgba(10,8,8,.94); backdrop-filter:blur(8px); display:none;
+    flex-direction:column; padding:64px 22px 24px; overflow-y:auto; }
+  #ig.open { display:flex; }
+  #ig h2 { font-size:26px; } #ig p { font-size:14px; color:var(--muted); margin-top:8px; line-height:1.4; }
+  #igx { position:absolute; top:22px; right:18px; background:rgba(255,255,255,.14); color:#fff; border:0; border-radius:99px;
+    width:34px; height:34px; font-size:18px; cursor:pointer; }
+  #frames { display:grid; grid-template-columns:repeat(3, 1fr); gap:10px; margin-top:18px; }
+  #frames button { border:0; padding:0; background:none; cursor:pointer; border-radius:10px; overflow:hidden; aspect-ratio:9/16; position:relative; }
+  #frames img { width:100%; height:100%; object-fit:cover; display:block; }
+  #frames button span { position:absolute; bottom:6px; left:0; right:0; font-size:11px; font-weight:700; color:#fff; text-shadow:0 1px 4px #000; }
+  #igvid { margin-top:18px; } #igvid video { width:60%; display:block; margin:12px auto 0; border-radius:12px; }
+  #igstat { text-align:center; min-height:1.4em; }
+  @media (prefers-reduced-motion: reduce) { .in { opacity:1; transform:none; } .on .in { animation:none; } }
+</style>
+</head>
+<body>
+<div id="stage"><div id="frame">
+  <div id="bars"></div>
+  <div id="top"><span>Claude Wrapped</span><button id="snd" type="button">Sound off</button></div>
+  <div id="slides"></div>
+  <div id="ig" role="dialog" aria-label="Instagram Story">
+    <button id="igx" type="button" aria-label="Close">×</button>
+    <h2>Post it as a story</h2>
+    <p>Tap a frame to share it. On a phone, pick Instagram, then Story. Or save them and post as a series.</p>
+    <div id="frames"></div>
+    <div class="row2"><button class="cta" id="igall" type="button">Share all frames</button></div>
+    <div id="igvid"><p>Or one 15-second video with music, ready for your story.</p>
+      <div class="row2"><button class="cta alt" id="igrec" type="button">Make video</button></div>
+      <p id="igstat"></p><div id="igout"></div></div>
+  </div>
+</div></div>
+<script>
+const DATA = /*__WRAPPED_DATA__*/null;
+(function () {
+const D = DATA || { year: 2026, prompts: 0 };
+const $ = (s, el = document) => el.querySelector(s);
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const nf = n => Number(n || 0).toLocaleString('en-US');
+const compact = n => n >= 1e9 ? (n / 1e9).toFixed(1) + 'B' : n >= 1e6 ? (n / 1e6).toFixed(1) + 'M' : n >= 1e4 ? Math.round(n / 1e3) + 'K' : nf(n);
+const MONTHS = ['J','F','M','A','M','J','J','A','S','O','N','D'];
+const hourName = h => (h % 12 || 12) + (h < 12 ? ' am' : ' pm');
+
+const PALETTES = [
+  ['#1d120e', '#e8663d', '#f4c95d'], ['#140f24', '#8b6cf0', '#7ee0c3'], ['#0d1b1a', '#2bb39a', '#f7e27a'],
+  ['#25101a', '#ef5d8f', '#ffd166'], ['#0f1420', '#4d8cf5', '#ffb36b'], ['#1a1a12', '#c4d64f', '#ff8a5c'],
+];
+
+const slides = [];
+const add = (dur, html, onShow, pal) => slides.push({ dur, html, onShow, pal: pal ?? slides.length % PALETTES.length });
+const blobs = () => `<div class="blob" style="width:70%;height:40%;left:-20%;top:-8%;background:var(--a)"></div>
+  <div class="blob" style="width:60%;height:35%;right:-25%;bottom:-6%;background:var(--b);opacity:.3"></div>`;
+
+// ---------- slides ----------
+add(5000, `${blobs()}<div class="kicker in d1">${esc(D.name ? D.name + "'s" : 'Your')} year with Claude</div>
+  <h1 class="in d2">${D.year},<br>wrapped.</h1>
+  <p class="sub in d3">Tap the right side to go forward, the left to go back. Hold to pause.</p>`, null, 0);
+
+if (D.firstPrompt) add(9000, `${blobs()}<div class="kicker in d1">It started on ${esc(D.firstPrompt.when)}</div>
+  <h2 class="in d1">Your first prompt of the year</h2><div class="typed" id="typed"></div>
+  <p class="sub in d5">in ${esc(D.firstPrompt.source)}. Everything after this, you'll see next.</p>`,
+  el => typeOut($('#typed', el), D.firstPrompt.text), 1);
+
+if (D.activeDays) add(8000, `${blobs()}<div class="kicker in d1">Showing up</div>
+  <div class="big in d2" data-count="${D.activeDays}">0</div><h2 class="in d2">days with Claude</h2>
+  <div class="heat in d3" id="heat"></div>
+  ${D.streak > 1 ? `<p class="sub in d4">Longest streak: <strong>${D.streak} days in a row</strong>${D.streakFrom ? `, ${fmtDate(D.streakFrom)} to ${fmtDate(D.streakTo)}` : ''}.</p>` : ''}`,
+  el => drawHeat($('#heat', el)), 2);
+
+if (D.hours >= 1 && D.quiz) add(0, `${blobs()}<div class="kicker in d1">Quick quiz</div>
+  <h2 class="in d1">How many hours do you think you spent with Claude this year?</h2>
+  <div class="quiz in d2">${D.quiz.map(q => `<button type="button" data-v="${q}">${nf(q)} hours</button>`).join('')}</div>
+  <p class="sub in d3" id="qres"></p>`, el => setupQuiz(el), 3);
+
+if (D.hours) add(7000, `${blobs()}<div class="kicker in d1">Time together</div>
+  <div class="big in d2" data-count="${D.hours}" data-dec="${D.hours < 100 ? 1 : 0}">0</div><h2 class="in d2">hours with Claude</h2>
+  <p class="sub in d3">That's about <strong>${(D.hours / 24).toFixed(1)} full days</strong>, counting only time when you or Claude were actually working.</p>`, null, 3);
+
+if (D.prompts) add(7500, `${blobs()}<div class="kicker in d1">Words, words, words</div>
+  <div class="big in d2" data-count="${D.prompts}">0</div><h2 class="in d2">prompts sent</h2>
+  <p class="sub in d3">You wrote <strong>${compact(D.wordsYou)}</strong> words. ${D.wordsClaude ? `Claude wrote back <strong>${compact(D.wordsClaude)}</strong>.` : ''}</p>
+  ${D.novels >= 0.5 ? `<p class="sub in d4">Together that's <strong>${D.novels} novels</strong>' worth.</p>` : ''}`, null, 4);
+
+if (D.models && D.models.length) add(7500, `${blobs()}<div class="kicker in d1">Your top model</div>
+  <h1 class="in d3" style="color:var(--b)">${esc(D.models[0].name)}</h1>
+  <p class="sub in d4">${pct(D.models[0].count, D.models)}% of Claude's replies to you came from it.</p>
+  ${rank(D.models.slice(1, 4), m => m.name, m => nf(m.count) + ' replies', 'd5')}`, null, 1);
+
+if (D.projects && D.projects.length) add(7500, `${blobs()}<div class="kicker in d1">Where the time went</div>
+  <h2 class="in d1">Your top projects</h2>${rank(D.projects, p => p.name, p => p.hours + ' h', 'd2')}`, null, 5);
+
+if (D.chat && D.chat.chats) add(8000, `${blobs()}<div class="kicker in d1">In the Claude app</div>
+  <h2 class="in d1">Not everything was code.</h2>
+  <div class="grid2 in d2">
+    <div class="tile"><b data-count="${D.chat.chats}">0</b><span>chats</span></div>
+    <div class="tile"><b data-count="${D.chat.messages}">0</b><span>messages</span></div>
+    <div class="tile"><b data-count="${D.chat.files}">0</b><span>files shared</span></div>
+    <div class="tile"><b data-count="${D.chat.projects}">0</b><span>new projects</span></div></div>
+  ${D.chat.longest ? `<p class="sub in d3">Longest chat: <strong>"${esc(D.chat.longest.title)}"</strong>, ${nf(D.chat.longest.messages)} messages.</p>` : ''}`, null, 3);
+
+const playlist = [...(D.skills || []).map(s => ({ ...s, kind: 'skill' })), ...(D.mcp || []).map(s => ({ ...s, kind: 'connector' }))]
+  .sort((a, b) => b.count - a.count).slice(0, 5);
+if (playlist.length) add(7500, `${blobs()}<div class="kicker in d1">On repeat</div>
+  <h2 class="in d1">Your most-played skills &amp; connectors</h2>${rank(playlist, s => s.name, s => nf(s.count) + '×', 'd2')}`, null, 1);
+
+if (D.tools && D.tools.length) add(7500, `${blobs()}<div class="kicker in d1">Claude's toolbox</div>
+  <h2 class="in d1">What Claude reached for most</h2>${rank(D.tools.slice(0, 5), t => t.name, t => nf(t.count), 'd2')}
+  ${D.filesTouched ? `<p class="sub in d3"><strong>${nf(D.filesTouched)}</strong> different files written or edited.</p>` : ''}`, null, 2);
+
+if ((D.langs && D.langs.length) || (D.themes && D.themes.length)) {
+  const L = D.langs && D.langs.length ? D.langs : D.themes;
+  add(7500, `${blobs()}<div class="kicker in d1">Your genres</div>
+    <h2 class="in d1">${D.langs && D.langs.length ? 'You spoke ' + D.langs.length + (D.langs.length > 1 ? ' languages' : ' language') : 'What you worked on'}</h2>
+    ${rank(L, l => l.name, l => '', 'd2')}
+    ${D.langs && D.langs.length && D.themes && D.themes.length ? `<p class="sub in d4">Mostly <strong>${esc(D.themes[0].name.toLowerCase())}</strong>${D.themes[1] ? `, then ${esc(D.themes[1].name.toLowerCase())}` : ''}.</p>` : ''}`, null, 4);
+}
+
+if (D.prompts) add(8000, `${blobs()}<div class="kicker in d1">The Claude clock</div>
+  <h2 class="in d1">Peak hour: ${hourName(D.peakHour)}</h2><p class="sub in d2">Officially: <strong>${esc(D.clockLabel)}</strong>.</p>
+  <svg class="clock in d2" viewBox="-110 -110 220 220" id="clock"></svg>`, el => drawClock($('#clock', el)), 5);
+
+if (D.bigDay) add(7000, `${blobs()}<div class="kicker in d1">Your biggest day</div>
+  <h1 class="in d2">${esc(D.bigDay.date)}</h1>
+  <p class="sub in d3"><strong>${nf(D.bigDay.prompts)} prompts</strong>${D.bigDay.hours ? ` across <strong>${D.bigDay.hours} hours</strong>` : ''}. Whatever that was, it mattered.</p>`, null, 0);
+
+const R = D.receipts || {};
+if (Object.keys(R).length) add(8500, `${blobs()}<div class="kicker in d1">The receipts</div>
+  <h2 class="in d1">We counted.</h2><div class="grid2 in d2">
+  ${[['please', '"please"'], ['thanks', '"thank you"'], ['youre_right', '"You\'re absolutely right"'], ['wow', 'compliments'],
+     ['sorry', 'apologies'], ['again', '"still broken"']].filter(([k]) => R[k]).slice(0, 6)
+     .map(([k, l]) => `<div class="tile"><b data-count="${R[k]}">0</b><span>${l}</span></div>`).join('')}</div>`, null, 3);
+
+if (D.tokens && D.tokens.total) add(7000, `${blobs()}<div class="kicker in d1">Under the hood</div>
+  <div class="big in d2">${compact(D.tokens.total)}</div><h2 class="in d2">tokens processed</h2>
+  <p class="sub in d3"><strong>${compact(D.tokens.output)}</strong> of them written by Claude. ${D.subagents ? `<strong>${nf(D.subagents)}</strong> subagents helped out.` : ''}</p>`, null, 1);
+
+if (D.persona) add(10000, `${blobs()}<div class="kicker in d1">Your Claude personality</div>
+  <h1 class="in d3" style="color:var(--b)">${esc(D.persona.name)}</h1>
+  <p class="sub in d4">${esc(D.persona.blurb)}</p>
+  <div class="code in d5">${D.persona.code.split('').map((c, i) => `<div><b>${c}</b><span>${esc(D.persona.codeHelp[i])}</span></div>`).join('')}</div>`, null, 3);
+
+add(0, `<div class="kicker in d1" style="text-align:center">Your ${D.year} card</div>
+  <canvas id="card" width="1080" height="1920" class="in d1"></canvas>
+  <div class="swatches in d2" id="sw">${PALETTES.slice(0, 4).map((p, i) => `<button type="button" data-i="${i}" style="background:${p[1]}" aria-label="Color ${i + 1}"></button>`).join('')}</div>
+  <div class="row2 in d2"><button class="cta" id="save" type="button">Save card</button>
+  <button class="cta alt" id="igopen" type="button">Instagram Story</button></div>
+  <p class="foot">No prompts, project names or chat titles on the card, so it's safe to share.</p>`, el => setupCard(el), 0);
+
+// ---------- helpers ----------
+function fmtDate(iso) { const d = new Date(iso + 'T12:00:00'); return d.toLocaleDateString('en-US', { month: 'short', day: 'numeric' }); }
+function pct(c, list) { const t = list.reduce((s, x) => s + x.count, 0); return Math.round(c / t * 100); }
+function rank(list, label, meta, delay) {
+  const vals = list.map(x => x.count ?? x.hours ?? 1), mx = Math.max(...vals);
+  return `<ol class="rank in ${delay}">${list.map((x, i) => `<li><span>${i + 1}</span><span>${esc(label(x))}</span><em>${esc(meta(x))}</em>
+    <div class="bar"><b style="--w:${Math.max(4, vals[i] / mx * 100)}%"></b></div></li>`).join('')}</ol>`;
+}
+function typeOut(el, text) {
+  el.textContent = ''; let i = 0; clearInterval(el._t);
+  el._t = setInterval(() => { el.textContent = text.slice(0, ++i); if (i >= text.length) clearInterval(el._t); }, Math.max(18, 2600 / text.length));
+}
+function countUp(el) {
+  const end = parseFloat(el.dataset.count), dec = +el.dataset.dec || 0, t0 = performance.now(), dur = 1400;
+  const step = now => { const k = Math.min(1, (now - t0) / dur), e = 1 - Math.pow(1 - k, 3);
+    el.textContent = dec ? (end * e).toFixed(dec) : nf(Math.round(end * e)); if (k < 1) requestAnimationFrame(step); };
+  setTimeout(() => requestAnimationFrame(step), 450);
+}
+function drawHeat(el) {
+  const cal = D.calendar || {}, max = Math.max(1, ...Object.values(cal)), start = new Date(D.year, 0, 1);
+  let html = ''; for (let i = 0; i < start.getDay(); i++) html += '<i style="visibility:hidden"></i>';
+  for (let d = new Date(start); d.getFullYear() === D.year; d.setDate(d.getDate() + 1)) {
+    const k = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`, v = cal[k] || 0;
+    html += `<i style="${v ? `background:var(--b);opacity:${0.25 + 0.75 * Math.sqrt(v / max)}` : ''}"></i>`;
+  }
+  el.innerHTML = html;
+}
+function drawClock(svg) {
+  const c = D.clock || [], mx = Math.max(1, ...c); let s = '<circle r="34" fill="none" stroke="rgba(255,255,255,.15)"/>';
+  c.forEach((v, h) => { const a = (h / 24) * Math.PI * 2 - Math.PI / 2, r0 = 40, r1 = 40 + 60 * v / mx;
+    s += `<line x1="${Math.cos(a) * r0}" y1="${Math.sin(a) * r0}" x2="${Math.cos(a) * r1}" y2="${Math.sin(a) * r1}" stroke="${h === D.peakHour ? 'var(--b)' : 'var(--a)'}" stroke-width="7" stroke-linecap="round">
+      <animate attributeName="x2" from="${Math.cos(a) * r0}" to="${Math.cos(a) * r1}" dur=".9s" begin="${0.3 + h * 0.03}s" fill="freeze"/>
+      <animate attributeName="y2" from="${Math.sin(a) * r0}" to="${Math.sin(a) * r1}" dur=".9s" begin="${0.3 + h * 0.03}s" fill="freeze"/></line>`; });
+  [0, 6, 12, 18].forEach(h => { const a = (h / 24) * Math.PI * 2 - Math.PI / 2;
+    s += `<text x="${Math.cos(a) * 20}" y="${Math.sin(a) * 20 + 4}" fill="rgba(255,255,255,.6)" font-size="10" text-anchor="middle">${h}</text>`; });
+  svg.innerHTML = s;
+}
+function setupQuiz(el) {
+  const res = $('#qres', el), real = Math.max(1, Math.round(D.hours));
+  el.querySelectorAll('.quiz button').forEach(b => b.onclick = e => {
+    e.stopPropagation(); if (el._done) return; el._done = true;
+    const pick = +b.dataset.v;
+    el.querySelectorAll('.quiz button').forEach(x => x.classList.add(+x.dataset.v === real ? 'right' : 'wrong'));
+    res.textContent = pick === real ? 'Spot on. You know yourself well.' : pick < real ? 'Higher. Much higher. Keep tapping.' : 'Not quite that much. Keep tapping.';
+    res.style.opacity = 1; music.blip(); setTimeout(next, 2200);
+  });
+}
+let cardPal = 0;
+function setupCard(el) {
+  const cv = $('#card', el), sw = $('#sw', el);
+  const draw = i => { cardPal = i; sw.querySelectorAll('button').forEach(b => b.classList.toggle('sel', +b.dataset.i === i)); drawCard(cv, PALETTES[i]); };
+  sw.querySelectorAll('button').forEach(b => b.onclick = e => { e.stopPropagation(); draw(+b.dataset.i); });
+  $('#save', el).onclick = e => { e.stopPropagation(); cv.toBlob(bl => { const a = document.createElement('a');
+    a.href = URL.createObjectURL(bl); a.download = `claude-wrapped-${D.year}.png`; a.click(); }); };
+  $('#igopen', el).onclick = e => { e.stopPropagation(); story.open(); };
+  draw(cardPal);
+}
+function drawCard(cv, [bg, a, b]) {
+  const x = cv.getContext('2d'), W = 1080, H = 1920; x.fillStyle = bg; x.fillRect(0, 0, W, H);
+  const g = x.createRadialGradient(150, 250, 0, 150, 250, 900); g.addColorStop(0, a); g.addColorStop(1, 'transparent');
+  x.globalAlpha = .55; x.fillStyle = g; x.fillRect(0, 0, W, H);
+  const g2 = x.createRadialGradient(W, H, 0, W, H, 800); g2.addColorStop(0, b); g2.addColorStop(1, 'transparent');
+  x.globalAlpha = .3; x.fillStyle = g2; x.fillRect(0, 0, W, H); x.globalAlpha = 1;
+  const F = (w, s) => `${w} ${s}px ui-sans-serif, -apple-system, "Segoe UI", Inter, Roboto, sans-serif`;
+  x.fillStyle = '#fbf6ef'; x.font = F(600, 40); x.fillText('CLAUDE WRAPPED', 90, 170);
+  x.font = F(850, 220); x.fillText(String(D.year), 80, 390);
+  if (D.name) { x.font = F(600, 52); x.fillStyle = 'rgba(251,246,239,.7)'; x.fillText(D.name, 90, 470); }
+  const stats = [['hours', D.hours < 100 ? D.hours : nf(Math.round(D.hours))], ['prompts', compact(D.prompts)], ['days active', D.activeDays], ['day streak', D.streak]]
+    .filter(s => s[1]);
+  stats.forEach(([l, v], i) => { const cx = 90 + (i % 2) * 470, cy = 640 + Math.floor(i / 2) * 260;
+    x.fillStyle = b; x.font = F(850, 130); x.fillText(String(v), cx, cy);
+    x.fillStyle = 'rgba(251,246,239,.7)'; x.font = F(500, 42); x.fillText(l, cx, cy + 60); });
+  const hy = drawCardHeat(x, b, 90, 1070, 900, F);
+  let y = hy + 110; const line = (k, v) => { if (!v) return; x.fillStyle = 'rgba(251,246,239,.6)'; x.font = F(500, 38); x.fillText(k, 90, y);
+    x.fillStyle = '#fbf6ef'; x.font = F(750, 56); x.fillText(fit(x, v, 900), 90, y + 70); y += 170; };
+  line('Top model', D.models && D.models[0] && D.models[0].name);
+  line('Personality', D.persona && `${D.persona.name} · ${D.persona.code}`);
+  line(D.langs && D.langs.length ? 'Top language' : 'Top genre', (D.langs && D.langs[0] || D.themes && D.themes[0] || {}).name);
+  x.fillStyle = 'rgba(251,246,239,.45)'; x.font = F(500, 30); x.fillText('Made on my own computer. Nothing uploaded.', 90, 1840);
+}
+// GitHub-style year grid on the share card: 7 rows (Sun–Sat), one column per week. Returns its bottom y.
+function drawCardHeat(x, col, X, Y, W, F) {
+  const cal = D.calendar || {}, max = Math.max(1, ...Object.values(cal)), start = new Date(D.year, 0, 1);
+  const off = start.getDay(), days = (new Date(D.year, 11, 31) - start) / 864e5 + 1, cols = Math.ceil((off + days) / 7);
+  const step = W / cols, gap = Math.max(2, step * .18), sz = step - gap;
+  x.fillStyle = 'rgba(251,246,239,.6)'; x.font = F(500, 38); x.fillText(`Every day of ${D.year}`, X, Y);
+  const top = Y + 30, M = 'JFMAMJJASOND';
+  x.font = F(500, 24); x.fillStyle = 'rgba(251,246,239,.45)';
+  for (let m = 0; m < 12; m++) { const c = Math.floor((off + (new Date(D.year, m, 1) - start) / 864e5) / 7); x.fillText(M[m], X + c * step, top + 22); }
+  const gy = top + 40;
+  const rr = (px, py) => { const r = Math.min(4, sz / 4); x.beginPath(); x.moveTo(px + r, py); x.arcTo(px + sz, py, px + sz, py + sz, r);
+    x.arcTo(px + sz, py + sz, px, py + sz, r); x.arcTo(px, py + sz, px, py, r); x.arcTo(px, py, px + sz, py, r); x.fill(); };
+  for (let i = 0, d = new Date(start); d.getFullYear() === D.year; i++, d.setDate(d.getDate() + 1)) {
+    const k = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`, v = cal[k] || 0, n = off + i;
+    if (v) { x.globalAlpha = 0.25 + 0.75 * Math.sqrt(v / max); x.fillStyle = col; } else { x.globalAlpha = 1; x.fillStyle = 'rgba(255,255,255,.08)'; }
+    rr(X + Math.floor(n / 7) * step, gy + (n % 7) * step);
+  }
+  x.globalAlpha = 1;
+  return gy + 7 * step;
+}
+function fit(x, s, w) { s = String(s); while (x.measureText(s).width > w && s.length > 3) s = s.slice(0, -2) + '…'; return s; }
+
+// ---------- Instagram story: 1080x1920 frames as images, or a 15 s video ----------
+const story = (() => {
+  const W = 1080, H = 1920, FONT = (w, s) => `${w} ${s}px ui-sans-serif, -apple-system, "Segoe UI", Inter, Roboto, sans-serif`;
+  const frames = [];
+  const bgPaint = (x, [bg, a, b], t) => {
+    x.fillStyle = bg; x.fillRect(0, 0, W, H);
+    const cx = 200 + Math.sin(t * 2) * 80, cy = 300 + Math.cos(t * 2) * 60;
+    const g = x.createRadialGradient(cx, cy, 0, cx, cy, 950); g.addColorStop(0, a); g.addColorStop(1, 'transparent');
+    x.globalAlpha = .6; x.fillStyle = g; x.fillRect(0, 0, W, H);
+    const g2 = x.createRadialGradient(W - 100, H - 200, 0, W - 100, H - 200, 850); g2.addColorStop(0, b); g2.addColorStop(1, 'transparent');
+    x.globalAlpha = .32; x.fillStyle = g2; x.fillRect(0, 0, W, H); x.globalAlpha = 1;
+  };
+  const head = (x, k, a) => { x.globalAlpha = a; x.fillStyle = 'rgba(251,246,239,.75)'; x.font = FONT(600, 40); x.fillText('CLAUDE WRAPPED ' + D.year, 90, 170);
+    x.fillStyle = 'rgba(251,246,239,.62)'; x.font = FONT(600, 44); x.fillText(k.toUpperCase(), 90, 640); x.globalAlpha = 1; };
+  const wrap = (x, text, maxW) => { const out = []; let line = '';
+    for (const w of String(text).split(' ')) { const t = line ? line + ' ' + w : w; if (x.measureText(t).width > maxW && line) { out.push(line); line = w; } else line = t; }
+    if (line) out.push(line); return out; };
+  // e: 0..1 entrance progress; each text block rises in with a small delay
+  const rise = (x, e, d, fn) => { const k = Math.max(0, Math.min(1, (e - d) / 0.4)), ease = 1 - Math.pow(1 - k, 3);
+    x.save(); x.globalAlpha = ease; x.translate(0, (1 - ease) * 50); fn(); x.restore(); };
+  const big = (x, v, y, col) => { x.fillStyle = col; let s = 300; x.font = FONT(850, s); while (x.measureText(v).width > 900 && s > 120) x.font = FONT(850, s -= 10); x.fillText(v, 80, y); };
+
+  frames.push({ label: 'Cover', draw(x, p, e) { head(x, '', 1);
+    let fs = 250; x.font = FONT(850, fs); while (x.measureText('wrapped.').width > 900) x.font = FONT(850, fs -= 8);
+    rise(x, e, 0, () => { x.fillStyle = '#fbf6ef'; x.font = FONT(850, fs); x.fillText(String(D.year) + ',', 80, 900); });
+    rise(x, e, .15, () => { x.fillStyle = p[2]; x.font = FONT(850, fs); x.fillText('wrapped.', 80, 900 + fs * 0.95); });
+    if (D.name) rise(x, e, .3, () => { x.fillStyle = 'rgba(251,246,239,.75)'; x.font = FONT(600, 60); x.fillText(D.name + "'s year with Claude", 90, 1300); }); } });
+  if (D.hours) frames.push({ label: 'Hours', draw(x, p, e) { head(x, 'Time with Claude', e);
+    rise(x, e, .05, () => big(x, String(D.hours < 100 ? D.hours : nf(Math.round(D.hours))), 960, p[2]));
+    rise(x, e, .15, () => { x.fillStyle = '#fbf6ef'; x.font = FONT(780, 80); x.fillText('hours', 90, 1080); });
+    rise(x, e, .3, () => { x.fillStyle = 'rgba(251,246,239,.72)'; x.font = FONT(500, 50);
+      x.fillText(`${compact(D.prompts)} prompts · ${D.activeDays} days`, 90, 1240);
+      if (D.streak > 1) x.fillText(`${D.streak}-day streak`, 90, 1320); }); } });
+  if (D.models && D.models[0]) frames.push({ label: 'Top model', draw(x, p, e) { head(x, 'My top model', e);
+    rise(x, e, .05, () => { x.fillStyle = p[2]; x.font = FONT(850, 120); wrap(x, D.models[0].name, 900).forEach((l, i) => x.fillText(l, 85, 860 + i * 135)); });
+    rise(x, e, .25, () => { x.fillStyle = 'rgba(251,246,239,.72)'; x.font = FONT(500, 50); x.fillText(`${pct(D.models[0].count, D.models)}% of replies`, 90, 1240); }); } });
+  else if (D.chat && D.chat.chats) frames.push({ label: 'Chats', draw(x, p, e) { head(x, 'In the Claude app', e);
+    rise(x, e, .05, () => big(x, nf(D.chat.chats), 960, p[2]));
+    rise(x, e, .15, () => { x.fillStyle = '#fbf6ef'; x.font = FONT(780, 80); x.fillText('chats', 90, 1080); }); } });
+  if (D.persona) frames.push({ label: 'Personality', draw(x, p, e) { head(x, 'My Claude personality', e);
+    rise(x, e, .05, () => { x.fillStyle = p[2]; x.font = FONT(850, 130); wrap(x, D.persona.name, 900).forEach((l, i) => x.fillText(l, 85, 860 + i * 145)); });
+    rise(x, e, .2, () => { x.fillStyle = 'rgba(251,246,239,.8)'; x.font = FONT(500, 48); wrap(x, D.persona.blurb, 880).slice(0, 4).forEach((l, i) => x.fillText(l, 90, 1180 + i * 66)); });
+    rise(x, e, .35, () => D.persona.code.split('').forEach((c, i) => { const bx = 90 + i * 228;
+      x.fillStyle = 'rgba(255,255,255,.1)'; x.beginPath(); x.roundRect ? x.roundRect(bx, 1500, 205, 200, 28) : x.rect(bx, 1500, 205, 200); x.fill();
+      x.fillStyle = p[2]; x.font = FONT(850, 96); x.textAlign = 'center'; x.fillText(c, bx + 102, 1620);
+      x.fillStyle = 'rgba(251,246,239,.6)'; x.font = FONT(600, 28); x.fillText(D.persona.codeHelp[i].toUpperCase(), bx + 102, 1672); x.textAlign = 'left'; })); } });
+  frames.push({ label: 'Card', card: true });
+
+  function paint(x, i, pal, t, e) {
+    const f = frames[i];
+    if (f.card) { const c = document.createElement('canvas'); c.width = W; c.height = H; drawCard(c, pal); x.drawImage(c, 0, 0); return; }
+    bgPaint(x, pal, t); f.draw(x, pal, e);
+    x.fillStyle = 'rgba(251,246,239,.45)'; x.font = FONT(500, 30); x.fillText('Made with Claude Wrapped', 90, 1840);
+  }
+  const files = [];
+  async function build() {
+    const pal = PALETTES[cardPal], box = $('#frames'); box.innerHTML = ''; files.length = 0;
+    for (let i = 0; i < frames.length; i++) {
+      const c = document.createElement('canvas'); c.width = W; c.height = H; paint(c.getContext('2d'), i, pal, 0, 1);
+      const blob = await new Promise(r => c.toBlob(r, 'image/png'));
+      const file = new File([blob], `claude-wrapped-${D.year}-${i + 1}.png`, { type: 'image/png' }); files.push(file);
+      const btn = document.createElement('button'); btn.type = 'button';
+      btn.innerHTML = `<img alt="${frames[i].label}" src="${URL.createObjectURL(blob)}"><span>${i + 1}. ${frames[i].label}</span>`;
+      btn.onclick = e => { e.stopPropagation(); share([file]); }; box.appendChild(btn);
+    }
+  }
+  function download(f) { const a = document.createElement('a'); a.href = URL.createObjectURL(f); a.download = f.name; document.body.appendChild(a); a.click(); a.remove(); }
+  async function share(list) {
+    if (navigator.canShare && navigator.canShare({ files: list })) {
+      try { await navigator.share({ files: list, title: `Claude Wrapped ${D.year}` }); return; } catch (err) { if (err.name === 'AbortError') return; }
+    }
+    list.forEach((f, i) => setTimeout(() => download(f), i * 350));
+    $('#igstat').textContent = 'Saved. Open Instagram, start a story and pick them from your photos.';
+  }
+  function pickType() {
+    for (const t of ['video/mp4;codecs=avc1.42E01E,mp4a.40.2', 'video/mp4;codecs=avc1', 'video/mp4', 'video/webm;codecs=vp9,opus', 'video/webm'])
+      if (window.MediaRecorder && MediaRecorder.isTypeSupported(t)) return t;
+    return null;
+  }
+  let recording = false;
+  async function video() {
+    if (recording) return; const type = pickType(), stat = $('#igstat');
+    const c = document.createElement('canvas'); c.width = W; c.height = H;
+    if (!type || !c.captureStream) { stat.textContent = "This browser can't record video. Share the frames instead."; return; }
+    recording = true; $('#igrec').disabled = true; $('#igout').innerHTML = '';
+    c.style.cssText = 'position:fixed;left:-99999px;top:0;width:10px;height:18px'; document.body.appendChild(c);
+    const x = c.getContext('2d'), pal = PALETTES[cardPal], per = 15000 / frames.length, fade = 400;
+    const stream = c.captureStream(30), audio = music.record(); if (audio) audio.stream.getAudioTracks().forEach(tr => stream.addTrack(tr));
+    const rec = new MediaRecorder(stream, { mimeType: type, videoBitsPerSecond: 8e6 }), chunks = [];
+    rec.ondataavailable = ev => ev.data.size && chunks.push(ev.data);
+    const done = new Promise(r => rec.onstop = r);
+    const buf = document.createElement('canvas'); buf.width = W; buf.height = H; const bx = buf.getContext('2d');
+    rec.start(250); const t0 = performance.now();
+    await new Promise(res => { const step = () => {
+      const ms = performance.now() - t0; if (ms >= 15000) return res();
+      const i = Math.min(frames.length - 1, Math.floor(ms / per)), local = ms - i * per;
+      paint(x, i, pal, ms / 1000, Math.min(1, local / 900));
+      if (local > per - fade && i < frames.length - 1) { paint(bx, i + 1, pal, ms / 1000, 0); x.globalAlpha = (local - (per - fade)) / fade; x.drawImage(buf, 0, 0); x.globalAlpha = 1; }
+      stat.textContent = `Recording… ${Math.ceil((15000 - ms) / 1000)} s`; requestAnimationFrame(step); };
+      requestAnimationFrame(step); });
+    rec.stop(); await done; if (audio) audio.stop(); c.remove();
+    const ext = type.startsWith('video/mp4') ? 'mp4' : 'webm', blob = new Blob(chunks, { type: type.split(';')[0] });
+    const file = new File([blob], `claude-wrapped-${D.year}.${ext}`, { type: blob.type });
+    const out = $('#igout'); out.innerHTML = `<video src="${URL.createObjectURL(blob)}" controls playsinline muted loop autoplay></video>
+      <div class="row2"><button class="cta alt" type="button" id="igsharev">Share video</button></div>`;
+    out.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    $('#igsharev').onclick = e => { e.stopPropagation(); share([file]); };
+    stat.textContent = ext === 'webm' ? 'Done. This browser made a .webm; if Instagram refuses it, record again in Safari or a recent Chrome.' : 'Done.';
+    recording = false; $('#igrec').disabled = false;
+  }
+  return {
+    open() { $('#ig').classList.add('open'); paused = true; pausedAt = performance.now(); $('#igstat').textContent = ''; build(); },
+    close() { $('#ig').classList.remove('open'); paused = false; },
+    init() {
+      $('#igx').onclick = e => { e.stopPropagation(); this.close(); };
+      $('#igall').onclick = e => { e.stopPropagation(); share(files.slice()); };
+      $('#igrec').onclick = e => { e.stopPropagation(); video(); };
+      ['pointerdown', 'pointerup'].forEach(t => $('#ig').addEventListener(t, e => e.stopPropagation()));
+    },
+  };
+})();
+
+// ---------- music: a small generative loop that gets busier as the story goes ----------
+const music = (() => {
+  let ctx, master, on = false, timer, step = 0;
+  const chords = [[57, 60, 64, 67], [53, 57, 60, 64], [48, 52, 55, 59], [55, 59, 62, 65]];
+  const hz = m => 440 * Math.pow(2, (m - 69) / 12);
+  function tone(freq, t, len, type, vol) {
+    const o = ctx.createOscillator(), g = ctx.createGain(); o.type = type; o.frequency.value = freq;
+    g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(vol, t + 0.02); g.gain.exponentialRampToValueAtTime(0.0001, t + len);
+    o.connect(g).connect(master); o.start(t); o.stop(t + len + 0.05);
+  }
+  function tick() {
+    const t = ctx.currentTime + 0.05, chord = chords[Math.floor(step / 16) % 4], energy = Math.min(1, cur / Math.max(1, slides.length - 2));
+    if (step % 16 === 0) chord.forEach(n => tone(hz(n - 12), t, 3.6, 'sine', 0.05));
+    if (step % 4 === 0) tone(hz(chord[0] - 24), t, 0.5, 'triangle', 0.09);
+    const dens = energy > 0.66 ? 1 : energy > 0.33 ? 2 : 4;
+    if (step % dens === 0) tone(hz(chord[(step / dens) % 4 | 0] + 12), t, 0.35, 'triangle', 0.035 + energy * 0.03);
+    if (energy > 0.5 && step % 4 === 2) { const n = ctx.createBufferSource(), b = ctx.createBuffer(1, 2205, 44100), d = b.getChannelData(0);
+      for (let i = 0; i < d.length; i++) d[i] = (Math.random() * 2 - 1) * (1 - i / d.length); n.buffer = b;
+      const g = ctx.createGain(); g.gain.value = 0.03; n.connect(g).connect(master); n.start(t); }
+    step++;
+  }
+  return {
+    toggle() {
+      if (!ctx) { ctx = new (window.AudioContext || window.webkitAudioContext)(); master = ctx.createGain(); master.gain.value = 0.8; master.connect(ctx.destination); }
+      on = !on; if (on) { ctx.resume(); timer = setInterval(tick, 150); } else clearInterval(timer);
+      return on;
+    },
+    record() {
+      try {
+        if (!ctx) { ctx = new (window.AudioContext || window.webkitAudioContext)(); master = ctx.createGain(); master.gain.value = 0.8; master.connect(ctx.destination); }
+        ctx.resume(); const dest = ctx.createMediaStreamDestination(); master.connect(dest);
+        const wasOn = on; if (!on) { on = true; timer = setInterval(tick, 150); }
+        return { stream: dest.stream, stop() { master.disconnect(dest); if (!wasOn) { on = false; clearInterval(timer); } } };
+      } catch (e) { return null; }
+    },
+    blip() { if (on) { const t = ctx.currentTime; [72, 76, 79].forEach((n, i) => tone(hz(n), t + i * 0.08, 0.4, 'sine', 0.08)); } },
+  };
+})();
+
+// ---------- player ----------
+const host = $('#slides'), bars = $('#bars'), frame = $('#frame');
+slides.forEach((s, i) => { const el = document.createElement('section'); el.className = 'slide'; el.innerHTML = s.html; host.appendChild(el); s.el = el;
+  bars.insertAdjacentHTML('beforeend', '<i><b></b></i>'); });
+let cur = -1, t0 = 0, paused = false, pausedAt = 0;
+function show(i) {
+  i = Math.max(0, Math.min(slides.length - 1, i)); if (i === cur) return;
+  if (cur >= 0) slides[cur].el.classList.remove('on');
+  cur = i; const s = slides[i], [bg, a, b] = PALETTES[s.pal % PALETTES.length];
+  frame.style.setProperty('--bg', bg); frame.style.setProperty('--a', a); frame.style.setProperty('--b', b);
+  // restart CSS animations
+  const fresh = s.el.cloneNode(false); fresh.innerHTML = s.html; s.el.replaceWith(fresh); s.el = fresh;
+  void fresh.offsetWidth; fresh.classList.add('on');
+  fresh.querySelectorAll('[data-count]').forEach(countUp);
+  if (s.onShow) s.onShow(fresh);
+  [...bars.children].forEach((bar, j) => bar.firstChild.style.width = j < i ? '100%' : '0');
+  t0 = performance.now(); pausedAt = 0;
+}
+function next() { if (cur < slides.length - 1) show(cur + 1); }
+function prev() { show(cur - 1); }
+function loop(now) {
+  const s = slides[cur];
+  if (s && s.dur && !paused) { const k = (now - t0) / s.dur; bars.children[cur].firstChild.style.width = Math.min(100, k * 100) + '%'; if (k >= 1) next(); }
+  requestAnimationFrame(loop);
+}
+let hold;
+const press = () => { hold = setTimeout(() => { paused = true; pausedAt = performance.now(); }, 220); };
+const release = fn => { clearTimeout(hold); if (paused) { t0 += performance.now() - pausedAt; paused = false; } else fn(); };
+let downX = null;
+frame.addEventListener('pointerdown', e => { if (e.target.closest('button, canvas')) return; downX = e.clientX; press(); });
+frame.addEventListener('pointerup', e => {
+  if (downX === null) return; const r = frame.getBoundingClientRect(), left = (downX - r.left) < r.width * 0.3; downX = null;
+  release(left ? prev : next);
+});
+document.addEventListener('keydown', e => {
+  if ($('#ig').classList.contains('open')) { if (e.key === 'Escape') story.close(); return; }
+  if (e.key === 'ArrowRight' || e.key === ' ') { e.preventDefault(); next(); }
+  if (e.key === 'ArrowLeft') prev();
+  if (e.key === 'p') { paused = !paused; if (paused) pausedAt = performance.now(); else t0 += performance.now() - pausedAt; }
+  if (e.key === 'm') $('#snd').click();
+});
+$('#snd').onclick = e => { e.stopPropagation(); $('#snd').textContent = music.toggle() ? 'Sound on' : 'Sound off'; };
+story.init(); show(0); requestAnimationFrame(loop);
+})();
+</script>
+</body>
+</html>

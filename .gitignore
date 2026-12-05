@@ -1,0 +1,8 @@
+# Generated stories contain private prompts and chat titles
+claude-wrapped-*.html
+claude-wrapped-*.json
+*.skill
+data-*.zip
+conversations.json
+__pycache__/
+.DS_Store
